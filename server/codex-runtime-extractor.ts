@@ -345,6 +345,64 @@ function searchForCodexFromDirectory(startDir: string): string | null {
   return null;
 }
 
+function locateExecutableOnPath(executableName: string): string | null {
+  const pathEnv = process.env.PATH;
+  if (!pathEnv) return null;
+
+  const candidates =
+    os.platform() === "win32" && !path.extname(executableName)
+      ? (process.env.PATHEXT || ".EXE;.CMD;.BAT;.COM")
+          .split(";")
+          .filter(Boolean)
+          .map((ext) => `${executableName}${ext.toLowerCase()}`)
+      : [executableName];
+
+  for (const dir of pathEnv.split(path.delimiter)) {
+    if (!dir) continue;
+    for (const candidateName of candidates) {
+      const candidatePath = path.join(dir, candidateName);
+      if (validateCodexBinary(candidatePath)) {
+        return candidatePath;
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Locate codex via explicit override.
+ *
+ * The codex shim can use PATH directly, but the runtime sets CODEX_PATH_OVERRIDE
+ * before launching OpenAI codons. Respecting an existing override keeps both
+ * paths consistent.
+ */
+export function locateCodexViaOverride(): string | null {
+  const override = process.env.CODEX_PATH_OVERRIDE?.trim();
+  if (override) {
+    const resolvedOverride = path.isAbsolute(override)
+      ? override
+      : locateExecutableOnPath(override);
+
+    if (resolvedOverride && validateCodexBinary(resolvedOverride)) {
+      return resolvedOverride;
+    }
+
+    throw new Error(
+      `CODEX_PATH_OVERRIDE is set to '${override}', but it does not resolve to an executable file.`,
+    );
+  }
+
+  return null;
+}
+
+/**
+ * Locate codex on PATH as a last-resort source/npm fallback.
+ */
+export function locateCodexViaPath(): string | null {
+  return locateExecutableOnPath("codex");
+}
+
 /**
  * Locate codex binary in node_modules (npm/npx mode).
  * Searches up the directory tree from the module's location to find node_modules/@openai/codex-sdk.
@@ -425,6 +483,11 @@ export async function ensureCodexAvailable(): Promise<{
   version: string;
   cached: boolean;
 }> {
+  const overridePath = locateCodexViaOverride();
+  if (overridePath) {
+    return { path: overridePath, version: "override", cached: true };
+  }
+
   // If running from source or npm/npx, try to find in node_modules first
   if (!isCompiledExecutable()) {
     const nodeModulesPath = locateCodexInNodeModules();
@@ -436,6 +499,11 @@ export async function ensureCodexAvailable(): Promise<{
     const resolvedPath = locateCodexViaImportResolve();
     if (resolvedPath) {
       return { path: resolvedPath, version: "resolved", cached: true };
+    }
+
+    const pathFallback = locateCodexViaPath();
+    if (pathFallback) {
+      return { path: pathFallback, version: "path", cached: true };
     }
 
     // Not found by any locator - this is an error in source/npm mode
