@@ -1,0 +1,16 @@
+# Per-project ignore patterns for the EOD Debrief pipeline.
+# Same syntax as .gitignore (globs + ** for any-depth).
+# Files matching these patterns are excluded from today's-activity reports.
+#
+# Examples (uncomment to use):
+#
+# Generated outputs from pipeline runs
+# runs/**
+# outputs/**
+#
+# Compiled artifacts
+# *.pyc
+# *.min.js
+#
+# Snapshot test outputs
+# __snapshots__/**

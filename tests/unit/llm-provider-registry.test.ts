@@ -650,7 +650,7 @@ describe("LlmProviderRegistry", () => {
 
         expect(result.success).toBe(true);
         if (result.success) {
-          // Should get the most recent opus variant
+          // Should get the configured Opus XI profile
           expect(result.modelInfo.modelId).toBe("claude-opus-4-8");
           expect(result.modelInfo.providerId).toBe("anthropic");
           expect(result.matchType).toBe("fuzzy");
@@ -1801,6 +1801,66 @@ describe("LlmProviderRegistry", () => {
         }
       }
     });
+
+    it("should resolve Gemini 3.1 Pro aliases to the preview API model", () => {
+      const aliases = [
+        { input: "gemini-3.1-pro", expectedProvider: "google" },
+        { input: "google/gemini-3.1-pro", expectedProvider: "google" },
+      ];
+
+      for (const alias of aliases) {
+        const result = registry.resolveModel({ model: alias.input });
+        expect(result.success).toBe(true);
+        if (result.success) {
+          expect(result.modelInfo.providerId).toBe(alias.expectedProvider);
+          expect(result.modelInfo.modelId).toBe("gemini-3.1-pro-preview");
+        }
+      }
+    });
+
+    it("should resolve GPT-5.5 aliases to the pinned 2026-04-23 model", () => {
+      const aliases = [
+        { input: "gpt-5.5", expectedModelId: "gpt-5.5-2026-04-23" },
+        { input: "gpt-5.5-xhigh", expectedModelId: "gpt-5.5-2026-04-23-xhigh" },
+        { input: "openai/gpt-5.5", expectedModelId: "gpt-5.5-2026-04-23" },
+        { input: "openai/gpt-5.5-xhigh", expectedModelId: "gpt-5.5-2026-04-23-xhigh" },
+      ];
+
+      for (const alias of aliases) {
+        const result = registry.resolveModel({ model: alias.input });
+        expect(result.success).toBe(true);
+        if (result.success) {
+          expect(result.modelInfo.providerId).toBe("openai");
+          expect(result.modelInfo.modelId).toBe(alias.expectedModelId);
+        }
+      }
+    });
+
+    it("should resolve Opus XI aliases to Opus 4.8 with xhigh runtime effort", () => {
+      const aliases = ["opus", "opus-4-8-xi", "opus-4.8-xi"];
+
+      for (const alias of aliases) {
+        const result = registry.resolveModel({ model: alias });
+        expect(result.success).toBe(true);
+        if (result.success) {
+          expect(result.modelInfo.providerId).toBe("anthropic");
+          expect(result.modelInfo.modelId).toBe("claude-opus-4-8");
+          expect(result.modelInfo.name).toBe("Claude Opus 4.8 XI");
+          expect(result.modelInfo.runtime?.env?.CLAUDE_CODE_EFFORT_LEVEL).toBe("xhigh");
+        }
+      }
+    });
+
+    it("should leave Sonnet shortcut without an effort runtime override", () => {
+      const result = registry.resolveModel({ model: "sonnet" });
+
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.modelInfo.providerId).toBe("anthropic");
+        expect(result.modelInfo.modelId).toBe("claude-sonnet-4-6");
+        expect(result.modelInfo.runtime?.env?.CLAUDE_CODE_EFFORT_LEVEL).toBeUndefined();
+      }
+    });
   });
 
   describe("model resolution with short names", () => {
@@ -1810,15 +1870,14 @@ describe("LlmProviderRegistry", () => {
 
     it("should resolve 'opus' to claude-opus-4-8", () => {
       const result = registry.resolveModel({
-        model: "opus", // Short name that gets expanded to "claude-opus"
+        model: "opus", // Short name that gets expanded to "claude-opus-4-8"
       });
 
       expect(result.success).toBe(true);
       if (result.success) {
         expect(result.modelInfo.providerId).toBe("anthropic");
         expect(result.modelInfo.modelId).toBe("claude-opus-4-8");
-        // Should be fuzzy match since shortcuts expand to patterns, not exact IDs
-        expect(result.matchType).toBe("fuzzy");
+        expect(result.matchType).toBe("exact-with-inferred-provider");
       }
     });
 
@@ -1846,7 +1905,7 @@ describe("LlmProviderRegistry", () => {
       if (result.success) {
         expect(result.modelInfo.providerId).toBe("anthropic");
         expect(result.modelInfo.modelId).toBe("claude-opus-4-8");
-        expect(result.matchType).toBe("fuzzy");
+        expect(result.matchType).toBe("exact");
       }
     });
 
@@ -1862,16 +1921,16 @@ describe("LlmProviderRegistry", () => {
       }
     });
 
-    it("should resolve opus to most recent model (claude-opus-4-8)", () => {
+    it("should resolve opus to the configured Opus XI profile", () => {
       const result = registry.resolveModel({
         model: "opus",
       });
 
       expect(result.success).toBe(true);
       if (result.success) {
-        // Should resolve to claude-opus-4-8 (most recent)
         expect(result.modelInfo.providerId).toBe("anthropic");
         expect(result.modelInfo.modelId).toBe("claude-opus-4-8");
+        expect(result.modelInfo.runtime?.env?.CLAUDE_CODE_EFFORT_LEVEL).toBe("xhigh");
         expect(result.modelInfo.last_updated).toBeDefined();
         // Verify it's the 2026 version
         expect(result.modelInfo.last_updated).toContain("2026");

@@ -1,5 +1,81 @@
 {
   "version": "1.0.0",
-  "lastUpdated": "2025-01-22T00:00:00.000Z",
-  "providers": []
+  "lastUpdated": "2026-06-16T00:00:00.000Z",
+  "providers": [
+    {
+      "id": "anthropic",
+      "name": "Anthropic",
+      "models": [
+        {
+          "providerId": "anthropic",
+          "modelId": "claude-opus-4-8",
+          "name": "Claude Opus 4.8 XI",
+          "attachment": true,
+          "reasoning": true,
+          "tool_call": true,
+          "temperature": false,
+          "cost": {
+            "input": 5,
+            "output": 25,
+            "cache_read": 0.5,
+            "cache_write": 6.25
+          },
+          "limit": {
+            "context": 1000000,
+            "output": 128000
+          },
+          "modalities": {
+            "input": [
+              "text",
+              "image",
+              "pdf"
+            ],
+            "output": [
+              "text"
+            ]
+          },
+          "knowledge": "2026-01",
+          "release_date": "2026-05-25",
+          "last_updated": "2026-06-16",
+          "runtime": {
+            "env": {
+              "CLAUDE_CODE_EFFORT_LEVEL": "xhigh"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "openai",
+      "name": "OpenAI",
+      "models": [
+        {
+          "providerId": "openai",
+          "modelId": "gpt-5.5-2026-04-23",
+          "name": "GPT-5.5 (2026-04-23)",
+          "attachment": true,
+          "reasoning": true,
+          "tool_call": true,
+          "temperature": false,
+          "limit": {
+            "context": 1050000,
+            "output": 128000
+          },
+          "modalities": {
+            "input": [
+              "text",
+              "image",
+              "pdf"
+            ],
+            "output": [
+              "text"
+            ]
+          },
+          "knowledge": "2025-08-31",
+          "release_date": "2026-04-23",
+          "last_updated": "2026-04-23"
+        }
+      ]
+    }
+  ]
 }

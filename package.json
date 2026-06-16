@@ -9,7 +9,7 @@
   "keywords": [
     "hankweave"
   ],
-  "homepage": "https://github.com/SouthBridgeAI/hankweave-runtime",
+  "homepage": "https://github.com/nick0a/hankweave-runtime",
   "type": "module",
   "publishConfig": {
     "access": "public"

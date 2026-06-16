@@ -22,6 +22,12 @@ export const modalitiesSchema = z.object({
   output: z.array(z.string()).min(1), // Supported output modalities (e.g., ["text"])
 });
 
+export const modelRuntimeSchema = z
+  .object({
+    env: z.record(z.string()).optional(), // Runtime environment defaults for this model/profile
+  })
+  .optional();
+
 // Individual model schema based on models.dev specification
 export const modelInfoSchema = z.object({
   // Model identification
@@ -46,6 +52,7 @@ export const modelInfoSchema = z.object({
   knowledge: z.string().optional(), // Knowledge cutoff date (YYYY-MM or YYYY-MM-DD)
   release_date: z.string().regex(/^\d{4}-\d{2}(-\d{2})?$/), // First release date
   last_updated: z.string().regex(/^\d{4}-\d{2}(-\d{2})?$/), // Most recent update date
+  runtime: modelRuntimeSchema,
 });
 
 // Provider schema
@@ -103,6 +110,7 @@ export const modelsDataSchema = z.object({
 export type ModelCost = z.infer<typeof modelCostSchema>;
 export type ModelLimits = z.infer<typeof modelLimitsSchema>;
 export type Modalities = z.infer<typeof modalitiesSchema>;
+export type ModelRuntime = z.infer<typeof modelRuntimeSchema>;
 export type ModelInfo = z.infer<typeof modelInfoSchema>;
 export type ProviderInfo = z.infer<typeof providerInfoSchema>;
 export type ModelsData = z.infer<typeof modelsDataSchema>;

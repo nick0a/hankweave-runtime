@@ -74,9 +74,17 @@ export class LlmProviderRegistry {
    * These are expanded before model resolution to improve matching.
    */
   private static readonly MODEL_SHORTCUTS: Record<string, string> = {
-    opus: "claude-opus",
+    opus: "claude-opus-4-8",
+    "opus-4-8-xi": "claude-opus-4-8",
+    "opus-4.8-xi": "claude-opus-4-8",
     sonnet: "claude-sonnet",
     haiku: "claude-haiku",
+    "gemini-3.1-pro": "gemini-3.1-pro-preview",
+    "google/gemini-3.1-pro": "google/gemini-3.1-pro-preview",
+    "gpt-5.5": "gpt-5.5-2026-04-23",
+    "gpt-5.5-xhigh": "gpt-5.5-2026-04-23-xhigh",
+    "openai/gpt-5.5": "openai/gpt-5.5-2026-04-23",
+    "openai/gpt-5.5-xhigh": "openai/gpt-5.5-2026-04-23-xhigh",
   };
 
   private providers = new Map<string, Provider>();

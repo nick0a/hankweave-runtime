@@ -96,9 +96,13 @@ function detectGeminiCli(): boolean {
 // ── API Key Detection ─────────────────────────────────────────
 
 function hasAnthropicAuth(): boolean {
-  // The Agent SDK authenticates via ANTHROPIC_API_KEY (OAuth tokens are not supported).
-  // In lenient/legacy mode, also accept the SDK's local Claude Code login fallback.
-  return !!process.env.ANTHROPIC_API_KEY || isLegacyClaudeAuthEnabled();
+  // Direct API key
+  if (process.env.ANTHROPIC_API_KEY) return true;
+  // OAuth token from Claude Code
+  if (process.env.CLAUDE_CODE_OAUTH_TOKEN) return true;
+  if (process.env.CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR) return true;
+  // Lenient fallback for local Claude Code login resolution.
+  return isLegacyClaudeAuthEnabled();
 }
 
 function hasOpenAiAuth(): boolean {
