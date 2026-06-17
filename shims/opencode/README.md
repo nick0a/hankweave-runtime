@@ -31,6 +31,7 @@ echo "Say hello" | bun ./index.js --model google/gemini-2.5-flash
   - `GOOGLE_API_KEY`
   - `ANTHROPIC_API_KEY`
   - `OPENAI_API_KEY`
+  - `FIREWORKS_API_KEY`
 
 ## Common commands
 
@@ -68,6 +69,7 @@ bun run typecheck
 - Normalizes tool names and emits public `toolu_*` IDs instead of leaking native OpenCode `callID` values
 - Uses adaptive timeouts with a longer busy-step timeout than pre-work idle timeout
 - Requires a terminal OpenCode `step_finish` with `reason: "stop"` before reporting success
+- Includes a `--self-test` check for `FIREWORKS_API_KEY` when using `fireworks-ai` models
 - Includes Gemini/OpenCode retry hardening for empty cached responses and stale-workspace tool paths
 - Accepts `--sandbox`, but OpenCode `run` mode currently has no documented equivalent sandbox flag, so non-`none` values are logged and otherwise ignored
 

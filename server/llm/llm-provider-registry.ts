@@ -87,6 +87,37 @@ export class LlmProviderRegistry {
     "openai/gpt-5.5-xhigh": "openai/gpt-5.5-2026-04-23-xhigh",
   };
 
+  private static readonly MODEL_ALIASES = new Map<string, { providerId: string; modelId: string }>([
+    [
+      "fireworks/glm-5p2",
+      {
+        providerId: "fireworks-ai",
+        modelId: "accounts/fireworks/models/glm-5p2",
+      },
+    ],
+    [
+      "accounts/fireworks/models/glm-5p2",
+      {
+        providerId: "fireworks-ai",
+        modelId: "accounts/fireworks/models/glm-5p2",
+      },
+    ],
+    [
+      "fireworks-ai/glm-5p2",
+      {
+        providerId: "fireworks-ai",
+        modelId: "accounts/fireworks/models/glm-5p2",
+      },
+    ],
+    [
+      "fireworks-ai/accounts/fireworks/models/glm-5p2",
+      {
+        providerId: "fireworks-ai",
+        modelId: "accounts/fireworks/models/glm-5p2",
+      },
+    ],
+  ]);
+
   private providers = new Map<string, Provider>();
   private models = new Map<string, ModelInfo>();
   private uniqueModels = new Set<string>(); // Track unique model IDs
@@ -334,9 +365,23 @@ export class LlmProviderRegistry {
   public getHealthCheckModel(providerId: string): string | undefined {
     const def = PROVIDER_DEFINITIONS.find((d) => d.id.toLowerCase() === providerId.toLowerCase());
 
+    const normalizedProviderId = providerId.toLowerCase();
+
     if (def?.healthCheckModels) {
       for (const modelId of def.healthCheckModels) {
-        if (this.models.has(modelId.toLowerCase())) {
+        const normalizedModelId = modelId.toLowerCase();
+        const providerScopedModelId = `${normalizedProviderId}/${normalizedModelId}`;
+
+        if (this.models.has(providerScopedModelId)) {
+          this.logger?.log(
+            `Using preferred health check model ${modelId} for ${providerId}`,
+            "debug",
+          );
+          return modelId;
+        }
+
+        // Keep backward compatibility for non-qualified model IDs.
+        if (!normalizedModelId.includes("/") && this.models.has(normalizedModelId)) {
           this.logger?.log(
             `Using preferred health check model ${modelId} for ${providerId}`,
             "debug",
@@ -416,6 +461,28 @@ export class LlmProviderRegistry {
     );
 
     return isModelBlocked || isProviderBlocked || false;
+  }
+
+  /**
+   * Resolve a model alias to canonical provider/model metadata.
+   */
+  private resolveModelAlias(modelName: string): { providerId: string; modelId: string } | null {
+    return LlmProviderRegistry.MODEL_ALIASES.get(modelName.toLowerCase()) ?? null;
+  }
+
+  /**
+   * Resolve a model string to the canonical model entry, including configured aliases.
+   */
+  private getCanonicalModelInfo(modelName: string): ModelInfo | undefined {
+    const normalized = modelName.toLowerCase().trim();
+    const alias = this.resolveModelAlias(normalized);
+
+    if (alias) {
+      const fullAliasKey = `${alias.providerId.toLowerCase()}/${alias.modelId.toLowerCase()}`;
+      return this.models.get(fullAliasKey);
+    }
+
+    return this.models.get(normalized);
   }
 
   // === Model Resolution Helpers ===
@@ -783,7 +850,7 @@ export class LlmProviderRegistry {
     const normalizedName = modelName.toLowerCase();
 
     // First, look up the model to get its ModelInfo (which has the short modelId)
-    const modelInfo = this.models.get(normalizedName);
+    const modelInfo = this.getCanonicalModelInfo(normalizedName);
     if (!modelInfo) {
       this.logger?.log(`Model not found: ${modelName}`, "debug");
       return { success: false, reason: "model-not-found" };
@@ -846,7 +913,7 @@ export class LlmProviderRegistry {
     const normalizedName = modelName.toLowerCase();
 
     // First, look up the model to get its ModelInfo (which has the short modelId)
-    const info = this.models.get(normalizedName);
+    const info = this.getCanonicalModelInfo(normalizedName);
     if (!info) {
       return { success: false, reason: "model-not-found" };
     }
@@ -878,6 +945,17 @@ export class LlmProviderRegistry {
   }): ResolveModelResult {
     let { providerId, model, ignoreBlockList = true } = input;
     const FUZZY_THRESHOLD = 0.6;
+
+    // Apply alias normalization before other matching logic.
+    const normalizedInputModel = model.toLowerCase().trim();
+    const modelAlias = this.resolveModelAlias(normalizedInputModel);
+    const canonicalProviderId = modelAlias?.providerId;
+    const normalizedProviderId = providerId?.toLowerCase();
+
+    if (modelAlias && (!normalizedProviderId || normalizedProviderId === canonicalProviderId)) {
+      providerId = canonicalProviderId;
+      model = modelAlias.modelId;
+    }
 
     // Apply shortcuts: expand common short names to search patterns
     const modelLowercase = model.toLowerCase();

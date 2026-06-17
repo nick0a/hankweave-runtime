@@ -142,6 +142,7 @@ This checks:
 - whether its version can be queried
 - whether `opencode models google` works
 - whether common provider API keys appear to be present in the environment
+- whether `FIREWORKS_API_KEY` is set for `fireworks-ai` provider usage
 
 ## Environment variables
 
@@ -155,6 +156,7 @@ This checks:
 - `GOOGLE_API_KEY`
 - `ANTHROPIC_API_KEY`
 - `OPENAI_API_KEY`
+- `FIREWORKS_API_KEY`
 - others supported by OpenCode
 
 ## Exit behavior

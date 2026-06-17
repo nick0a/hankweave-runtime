@@ -66,6 +66,8 @@ export function detectApiKeySource(model: string): string {
             ? "GROQ_API_KEY"
             : provider === "cerebras"
               ? "CEREBRAS_API_KEY"
+              : provider === "fireworks-ai"
+                ? "FIREWORKS_API_KEY"
               : undefined;
 
   if (providerEnv && process.env[providerEnv]) {
@@ -77,12 +79,23 @@ export function detectApiKeySource(model: string): string {
     process.env.GOOGLE_API_KEY ||
     process.env.OPENAI_API_KEY ||
     process.env.GROQ_API_KEY ||
-    process.env.CEREBRAS_API_KEY
+    process.env.CEREBRAS_API_KEY ||
+    process.env.FIREWORKS_API_KEY
   ) {
     return "env";
   }
 
   return "none";
+}
+
+export const FIREWORKS_PROVIDER = "fireworks-ai" as const;
+
+export function isFireworksModel(model: string): boolean {
+  return model.startsWith(`${FIREWORKS_PROVIDER}/`);
+}
+
+export function fireworksModelName(model: string): string {
+  return model.slice(`${FIREWORKS_PROVIDER}/`.length);
 }
 
 export function supportsGeminiEmptyRetry(model: string): boolean {

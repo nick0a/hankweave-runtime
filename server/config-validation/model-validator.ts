@@ -118,7 +118,7 @@ export function validateModel(
   const canRun = CodonRunner.canRun(resolveResult.modelInfo);
 
   if (!canRun) {
-    const supportedProviders = ["anthropic", "google", "openai", "pi", "opencode"];
+    const supportedProviders = ["anthropic", "google", "openai", "pi", "opencode", "fireworks-ai"];
     const providerName = resolveResult.modelInfo.providerId;
     return {
       valid: false,

@@ -35,6 +35,16 @@ describe("Model Validator — Passthrough Providers", () => {
     });
   });
 
+  describe("fireworks-ai registry alias routing", () => {
+    test("fireworks-ai/glm-5p2 resolves to canonical GLM 5.2 model", () => {
+      const result = validateModel("fireworks-ai/glm-5p2", registry);
+      expect(result.valid).toBe(true);
+      expect(result.modelInfo?.providerId).toBe("fireworks-ai");
+      expect(result.modelInfo?.modelId).toBe("accounts/fireworks/models/glm-5p2");
+      expect(result.matchType).toBe("exact");
+    });
+  });
+
   describe("pi passthrough routing", () => {
     test("pi/anthropic/claude-haiku-4-5 resolves as passthrough", () => {
       const result = validateModel("pi/anthropic/claude-haiku-4-5", registry);
@@ -211,7 +221,19 @@ describe("Model Validator — CodonRunner.canRun for new providers", () => {
     expect(CodonRunner.canRun({ providerId: "openai" })).toBe(true);
   });
 
+  test("canRun accepts fireworks-ai", () => {
+    expect(CodonRunner.canRun({ providerId: "fireworks-ai" })).toBe(true);
+  });
+
   test("canRun rejects unsupported provider", () => {
     expect(CodonRunner.canRun({ providerId: "deepseek" })).toBe(false);
+  });
+
+  test("unsupported provider message lists fireworks-ai as supported", () => {
+    const result = validateModel("deepseek/deepseek-chat", registry);
+    expect(result.valid).toBe(false);
+    expect(result.reason).toContain(
+      "Supported providers: anthropic, google, openai, pi, opencode, fireworks-ai",
+    );
   });
 });

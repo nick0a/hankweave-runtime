@@ -198,7 +198,67 @@ describe("OpenCode Shim Integration Test", () => {
     expect(result.overall).toBeDefined();
     expect(typeof result.overall.passed).toBe("boolean");
 
+    const previousFireworksKey = process.env.FIREWORKS_API_KEY;
+    try {
+      delete process.env.FIREWORKS_API_KEY;
+
+      const missingKeyResult = await manager.runSelfTest(command);
+      const fireworksCheck = missingKeyResult.checks.find((check) => check.name === "fireworks_api_key");
+      expect(fireworksCheck).toBeDefined();
+      expect(fireworksCheck?.passed).toBe(true);
+      expect(fireworksCheck?.message).not.toContain("secret");
+
+      const fireworksSpecificResult = await manager.runSelfTest(command, "fireworks-ai");
+      const fireworksSpecificCheck = fireworksSpecificResult.checks.find(
+        (check) => check.name === "fireworks_api_key",
+      );
+      expect(fireworksSpecificCheck).toBeDefined();
+      expect(fireworksSpecificCheck?.passed).toBe(false);
+      expect(fireworksSpecificCheck?.message).toContain("required for fireworks-ai models");
+    } finally {
+      if (previousFireworksKey === undefined) {
+        delete process.env.FIREWORKS_API_KEY;
+      } else {
+        process.env.FIREWORKS_API_KEY = previousFireworksKey;
+      }
+    }
+
     logParser.stop();
     console.log("✅ Test passed: Shim self-test via ShimProcessManager\n");
+  }, 30000);
+
+  test("shim self-test reports Fireworks API key check without leaking the key", async () => {
+    const previousValue = process.env.FIREWORKS_API_KEY;
+    const testValue = "secret-fireworks-key-placeholder";
+    process.env.FIREWORKS_API_KEY = testValue;
+
+    try {
+      const selfTestLogPath = path.join(tempDir, "fireworks-self-test-log.jsonl");
+      const logParser = new ClaudeLogParser({
+        logPath: selfTestLogPath,
+        codonId: "self-test-codon-fireworks",
+        parsingInterval: 100,
+      });
+
+      const manager = new ShimProcessManager(executionPath, executionPath, logger, logParser);
+      const command = ["bun", "run", opencodeShimPath];
+      const result = await manager.runSelfTest(command);
+
+      const fireworksCheck = result.checks.find((check) => check.name === "fireworks_api_key");
+      expect(fireworksCheck).toBeDefined();
+      expect(fireworksCheck?.message).toContain("FIREWORKS_API_KEY");
+      expect(fireworksCheck?.message).not.toContain(testValue);
+
+      const cliCheck = result.checks.find((check) => check.name === "agent_found");
+      expect(cliCheck).toBeDefined();
+
+      logParser.stop();
+    } finally {
+      if (previousValue === undefined) {
+        delete process.env.FIREWORKS_API_KEY;
+      } else {
+        process.env.FIREWORKS_API_KEY = previousValue;
+      }
+    }
   }, 30000);
 });

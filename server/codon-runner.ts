@@ -59,6 +59,7 @@ async function resolveShimPath(currentFilePath: string, providerId: string): Pro
     openai: "codex",
     pi: "pi",
     opencode: "opencode",
+    "fireworks-ai": "opencode",
   };
 
   const shimName = shimNameMap[providerId.toLowerCase()];
@@ -90,6 +91,26 @@ async function resolveShimPath(currentFilePath: string, providerId: string): Pro
   }
   // Running from server/codon-runner.ts -> shims are at ../shims/
   return path.resolve(currentDir, `../shims/${shimName}/index.js`);
+}
+
+/**
+ * Build the model ID that should be passed to OpenCode-backed shims.
+ *
+ * Fireworks models are routed through the OpenCode shim but require a
+ * canonical model path for the underlying API.
+ */
+function getOpencodeModelId(modelInfo: ModelInfo): string {
+  const normalizedProvider = modelInfo.providerId.toLowerCase();
+  if (normalizedProvider !== "fireworks-ai") {
+    return modelInfo.modelId;
+  }
+
+  const opencodePrefix = "fireworks-ai/";
+  if (modelInfo.modelId.startsWith(opencodePrefix)) {
+    return modelInfo.modelId;
+  }
+
+  return `${opencodePrefix}${modelInfo.modelId}`;
 }
 
 /**
@@ -399,7 +420,7 @@ export class CodonRunner extends TypedEventEmitter<CodonRunnerEvents> {
    * @returns true if the model can be executed, false otherwise
    */
   static canRun(model: ModelInfo): boolean {
-    const supportedProviders = ["anthropic", "google", "openai", "pi", "opencode"];
+    const supportedProviders = ["anthropic", "google", "openai", "pi", "opencode", "fireworks-ai"];
     return supportedProviders.includes(model.providerId.toLowerCase());
   }
 
@@ -767,9 +788,17 @@ export class CodonRunner extends TypedEventEmitter<CodonRunnerEvents> {
       const __filename = fileURLToPath(import.meta.url);
       const shimPath = await resolveShimPath(__filename, this.config.codon.model.providerId);
 
+      const codonForExecution = {
+        ...this.config.codon,
+        model: {
+          ...this.config.codon.model,
+          modelId: getOpencodeModelId(this.config.codon.model),
+        },
+      };
+
       await this.processManager.spawn(
         getRuntimeCommand(shimPath),
-        this.config.codon,
+        codonForExecution,
         sessionToResume,
         options,
       );

@@ -7,6 +7,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import type { SandboxLevel } from "@shims/common";
 import type { OpencodeEvent } from "../types.js";
 import { buildInstructionFileContents } from "../utils/prompt.js";
+import { fireworksModelName, isFireworksModel, FIREWORKS_PROVIDER } from "../utils/models.js";
 import { errorMessage, verboseLog } from "../utils/output.js";
 
 export interface ChildExitStatus {
@@ -45,6 +46,9 @@ interface TemporaryInstructionContext {
   envConfigContent: string;
   cleanup(): void;
 }
+
+const FIREWORKS_BASE_URL = "https://api.fireworks.ai/inference/v1";
+const FIREWORKS_API_KEY_PLACEHOLDER = "{env:FIREWORKS_API_KEY}";
 
 export async function ensureOpencodeAvailable(): Promise<string> {
   const envPath = process.env.OPENCODE_BIN?.trim();
@@ -178,6 +182,24 @@ function createTemporaryInstructionContext(options: SpawnOpencodeOptions): Tempo
   const config: Record<string, unknown> = {
     permission: "allow",
   };
+
+  if (isFireworksModel(options.model)) {
+    const model = fireworksModelName(options.model);
+    config.provider = {
+      [FIREWORKS_PROVIDER]: {
+        npm: "@ai-sdk/openai-compatible",
+        options: {
+          baseURL: FIREWORKS_BASE_URL,
+          apiKey: FIREWORKS_API_KEY_PLACEHOLDER,
+        },
+        models: {
+          [model]: {
+            name: options.model,
+          },
+        },
+      },
+    };
+  }
 
   const baseDir = options.debugDir ?? fs.mkdtempSync(path.join(os.tmpdir(), "opencode-shim-"));
   fs.mkdirSync(baseDir, { recursive: true });

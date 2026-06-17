@@ -2,6 +2,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from 
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as codonRunnerModule from "../../server/codon-runner.js";
+import { Budget } from "../../server/budget.js";
+import { ShimProcessManager } from "../../server/shim-process-manager.js";
 import {
   buildSelfTestGuidance,
   classifyInBandSelfTest,
@@ -13,10 +15,12 @@ import {
   validateHank,
 } from "../../server/config";
 import { LlmProviderRegistry } from "../../server/llm/llm-provider-registry";
-import { CodonId } from "../../server/types/branded-types";
+import type { ModelInfo } from "../../server/llm/models-dev-schema.js";
+import { CodonId, type RunId } from "../../server/types/branded-types";
 import type { ModelName, ShimSelfTestResult } from "../../server/types/types";
 import { Logger } from "../../server/utils";
 import { captureEnv, restoreEnv } from "../utils/env-test-helpers";
+import { createTestCodon } from "../utils/test-codon-factory.js";
 
 // -------------
 // Shared Test Helpers
@@ -2013,6 +2017,135 @@ describe("validateHank", () => {
       }),
     ).rejects.toThrow("Synthetic self-test failure");
   }, 90_000); // Must exceed SELF_TEST_TIMEOUT_MS (60s on Windows) + overhead
+
+  test("accepts fireworks registry alias model", async () => {
+    createTestFile(path.join(tempDir, "prompt.md"), "Test prompt");
+
+    const config = [
+      {
+        id: "fireworks-codon",
+        name: "Fireworks Codon",
+        model: "fireworks-ai/glm-5p2",
+        continuationMode: "fresh",
+        promptFile: "./prompt.md",
+      },
+    ];
+
+    writeHankConfig(configPath, config);
+    const result = await validateHank({
+      configPath,
+      executionPath: projectPath,
+      logger: testLogger,
+    });
+
+    if (!result.shimSelfTests) {
+      throw new Error("shimSelfTests should be defined");
+    }
+
+    const fireworksTest = result.shimSelfTests.find(
+      (selfTest) => selfTest.provider === "fireworks-ai",
+    );
+    expect(fireworksTest).toBeDefined();
+    expect(fireworksTest?.modelId).toBe("accounts/fireworks/models/glm-5p2");
+  });
+});
+
+describe("Fireworks shim runtime routing", () => {
+  test("runSelfTestForModel resolves fireworks-ai via opencode shim path", async () => {
+    const executionPath = path.resolve("tests", "test-area", "temp-fireworks-self-test-route");
+    await fs.promises.mkdir(executionPath, { recursive: true });
+
+    const logger = new Logger("/dev/null");
+    const modelInfo = {
+      providerId: "fireworks-ai",
+      modelId: "glm-5p2",
+      name: "fireworks-ai glm-5p2",
+      attachment: false,
+      reasoning: true,
+      tool_call: true,
+      cost: undefined,
+      limit: { context: 200000, output: 64000 },
+      modalities: { input: ["text"], output: ["text"] },
+      release_date: "2025-01-01",
+      last_updated: "2025-01-01",
+    } as ModelInfo;
+
+    const runSelfTestSpy = spyOn(ShimProcessManager.prototype, "runSelfTest").mockResolvedValue(
+      createSelfTestResult(),
+    );
+
+    const result = await codonRunnerModule.CodonRunner.runSelfTestForModel(
+      modelInfo,
+      executionPath,
+      logger,
+    );
+
+    const [command, providerId] = runSelfTestSpy.mock.calls[0] as [string[], string];
+    expect(
+      command.some((segment) => segment.includes(path.join("shims", "opencode", "index.js"))),
+    ).toBe(true);
+    expect(providerId).toBe("fireworks-ai");
+    expect(result.overall.passed).toBe(true);
+
+    runSelfTestSpy.mockRestore();
+    await fs.promises.rm(executionPath, { recursive: true, force: true });
+  });
+
+  test("spawn uses canonical fireworks model id for OpenCode shim", async () => {
+    const tempDir = path.resolve("tests", "test-area", "temp-fireworks-spawn-route");
+    await fs.promises.mkdir(tempDir, { recursive: true });
+
+    const mockRunId = "test-run-id" as unknown as RunId;
+    const mockRegistry = {
+      calculateCost: () => null,
+    } as unknown as LlmProviderRegistry;
+    const budget = new Budget({
+      config: {},
+      executionPlan: [],
+      logger: new Logger("/dev/null"),
+    });
+
+    const spawnSpy = spyOn(ShimProcessManager.prototype, "spawn").mockResolvedValue(
+      path.join(tempDir, "shim.log"),
+    );
+
+    const runner = new codonRunnerModule.CodonRunner({
+      codon: createTestCodon({
+        id: "fireworks-codon",
+        name: "Fireworks Codon",
+        model: "fireworks-ai/glm-5p2",
+        continuationMode: "fresh",
+        promptText: "Test fireworks prompt",
+      }),
+      codonId: "fireworks-codon" as any,
+      runId: mockRunId,
+      executionPath: tempDir,
+      agentRootPath: tempDir,
+      logger: new Logger("/dev/null"),
+      stateManager: {
+        transition: () => {},
+        getState: () => ({ executionPlan: [] }),
+        getCurrentRun: () => null,
+        getCodonInCurrentRun: () => null,
+      } as any,
+      llmRegistry: mockRegistry,
+      logPath: path.join(tempDir, "self.log"),
+      budget,
+    });
+
+    const privateRunner = runner as unknown as {
+      spawnCodonProcess: (sessionToResume: unknown, options?: unknown) => Promise<void>;
+    };
+
+    await privateRunner.spawnCodonProcess(null, {});
+
+    const [, spawnedCodon] = spawnSpy.mock.calls[0] as [unknown, any, unknown, unknown];
+    expect(spawnedCodon.model.modelId).toBe("fireworks-ai/accounts/fireworks/models/glm-5p2");
+
+    runner.cleanup();
+    spawnSpy.mockRestore();
+    await fs.promises.rm(tempDir, { recursive: true, force: true });
+  });
 });
 
 describe("loadHankFile", () => {

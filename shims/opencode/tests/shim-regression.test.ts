@@ -54,6 +54,7 @@ function getSystemSessionId(stdout: string): string | undefined {
 async function runShimWithFakeOpencode(params: {
   fakeOpencodeBody: string;
   prompt?: string;
+  modelCapturePath?: string;
   args?: string[];
   includeDebugDir?: boolean;
   env?: Record<string, string | undefined>;
@@ -79,13 +80,16 @@ async function runShimWithFakeOpencode(params: {
   }
 
   return await new Promise<ShimRunResult>((resolve, reject) => {
+    const env = {
+      ...process.env,
+      ...params.env,
+      OPENCODE_BIN: fakeOpencode,
+      ...(params.modelCapturePath ? { OPENCODE_CONFIG_CAPTURE_PATH: params.modelCapturePath } : {}),
+    };
+
     const child = spawn(process.execPath, args, {
       cwd: workspaceDir,
-      env: {
-        ...process.env,
-        ...params.env,
-        OPENCODE_BIN: fakeOpencode,
-      },
+      env,
       stdio: ["pipe", "pipe", "pipe"],
     });
 
@@ -114,6 +118,125 @@ afterEach(() => {
 });
 
 describe("shim runtime regressions", () => {
+  test("injects Fireworks custom provider config and requested model without secret leakage", async () => {
+    const capturePath = path.join(makeTempDir(), "fireworks-config.json");
+    const requestedModel = "fireworks-ai/accounts/fireworks/models/glm-5p2";
+    const secret = "super-secret-fireworks-key";
+
+    const fakeOpencodeBody = `
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+const cmd = args[0] || "";
+
+if (cmd === "run") {
+  if (process.env.OPENCODE_CONFIG_CAPTURE_PATH) {
+    fs.writeFileSync(process.env.OPENCODE_CONFIG_CAPTURE_PATH, process.env.OPENCODE_CONFIG_CONTENT || "", { encoding: "utf8" });
+  }
+
+  const events = [
+    '{"type":"step_start","timestamp":1,"sessionID":"ses_fake","part":{"messageID":"msg_fake"}}',
+    '{"type":"text","timestamp":2,"sessionID":"ses_fake","part":{"messageID":"msg_fake","text":"done"}}',
+    '{"type":"step_finish","timestamp":3,"sessionID":"ses_fake","part":{"messageID":"msg_fake","reason":"stop","cost":0.01,"tokens":{"input":1,"output":1,"cache":{"read":0,"write":0}}}}',
+  ];
+
+  process.stdin.resume();
+  process.stdin.on("end", () => {
+    for (const event of events) {
+      process.stdout.write(event + "\\n");
+    }
+    process.exit(0);
+  });
+} else {
+  process.exit(0);
+}
+`;
+
+    const result = await runShimWithFakeOpencode({
+      fakeOpencodeBody,
+      modelCapturePath: capturePath,
+      args: ["--model", requestedModel],
+      env: {
+        FIREWORKS_API_KEY: secret,
+      },
+    });
+
+    expect(result.exitCode).toBe(0);
+
+    const rawConfig = fs.readFileSync(capturePath, "utf8");
+    expect(rawConfig).not.toContain(secret);
+
+    const config = JSON.parse(rawConfig) as {
+      provider?: {
+        [providerId: string]: {
+          npm?: string;
+          options?: {
+            apiKey?: string;
+            baseURL?: string;
+          };
+          models?: {
+            [model: string]: { name?: string };
+          };
+        };
+      };
+      permission: string;
+    };
+
+    expect(config.permission).toBe("allow");
+    expect(config.provider?.["fireworks-ai"]).toBeDefined();
+    expect(config.provider?.["fireworks-ai"]?.npm).toBe("@ai-sdk/openai-compatible");
+    expect(config.provider?.["fireworks-ai"]?.options?.apiKey).toBe("{env:FIREWORKS_API_KEY}");
+    expect(config.provider?.["fireworks-ai"]?.options?.baseURL).toBe(
+      "https://api.fireworks.ai/inference/v1",
+    );
+    expect(
+      config.provider?.["fireworks-ai"]?.models?.["accounts/fireworks/models/glm-5p2"],
+    ).toMatchObject({
+      name: requestedModel,
+    });
+  });
+
+  test("uses instruction-only config when model is not Fireworks", async () => {
+    const capturePath = path.join(makeTempDir(), "google-config.json");
+
+    const fakeOpencodeBody = `
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+const cmd = args[0] || "";
+
+if (cmd === "run") {
+  if (process.env.OPENCODE_CONFIG_CAPTURE_PATH) {
+    fs.writeFileSync(process.env.OPENCODE_CONFIG_CAPTURE_PATH, process.env.OPENCODE_CONFIG_CONTENT || "", { encoding: "utf8" });
+  }
+
+  const events = [
+    '{"type":"step_start","timestamp":1,"sessionID":"ses_fake","part":{"messageID":"msg_fake"}}',
+    '{"type":"text","timestamp":2,"sessionID":"ses_fake","part":{"messageID":"msg_fake","text":"done"}}',
+    '{"type":"step_finish","timestamp":3,"sessionID":"ses_fake","part":{"messageID":"msg_fake","reason":"stop","cost":0.01,"tokens":{"input":1,"output":1,"cache":{"read":0,"write":0}}}}',
+  ];
+
+  process.stdin.resume();
+  process.stdin.on("end", () => {
+    for (const event of events) {
+      process.stdout.write(event + "\\n");
+    }
+    process.exit(0);
+  });
+} else {
+  process.exit(0);
+}
+`;
+
+    const result = await runShimWithFakeOpencode({
+      fakeOpencodeBody,
+      modelCapturePath: capturePath,
+      args: ["--model", "google/gemini-2.5-flash"],
+    });
+
+    expect(result.exitCode).toBe(0);
+    const config = JSON.parse(fs.readFileSync(capturePath, "utf8")) as { provider?: Record<string, unknown> };
+    expect(config.provider).toBeUndefined();
+  });
+
   test("pre-work silence triggers the baseline idle timeout", async () => {
     const result = await runShimWithFakeOpencode({
       fakeOpencodeBody: `
@@ -318,5 +441,96 @@ describe("self-test agent_found reporting", () => {
     expect(agentFound?.message).toContain("Searched:");
     expect(agentFound?.message).toContain(missingBin); // the OPENCODE_BIN override we set
     expect(agentFound?.message).toContain("'opencode' on PATH");
+  });
+
+  test("fireworks check reports key presence without leaking secrets", async () => {
+    const fireworkKey = "secret-fireworks-test-key";
+    const result = await new Promise<ShimRunResult>((resolve, reject) => {
+      const child = spawn(
+        process.execPath,
+        [path.join(import.meta.dir, "..", "src", "index.ts"), "--self-test"],
+        {
+          env: {
+            ...process.env,
+            FIREWORKS_API_KEY: fireworkKey,
+            OPENCODE_BIN: path.join(process.platform === "win32" ? "C:" : "/does/not/exist", "opencode"),
+          },
+          stdio: ["ignore", "pipe", "pipe"],
+        },
+      );
+      let stdout = "";
+      child.stdout.on("data", (c) => {
+        stdout += c.toString();
+      });
+      child.on("error", reject);
+      child.on("close", () => resolve({ exitCode: 0, stdout, stderr: "" }));
+    });
+
+    const report = JSON.parse(result.stdout) as {
+      checks: Array<{ name: string; passed: boolean; message: string }>;
+    };
+
+    const fireworks = report.checks.find((c) => c.name === "fireworks_api_key");
+    expect(fireworks).toBeDefined();
+    expect(fireworks?.passed).toBe(true);
+    expect(fireworks?.message).toContain("FIREWORKS_API_KEY");
+    expect(fireworks?.message).not.toContain(fireworkKey);
+  });
+
+  test("fireworks self-test skips built-in google model listing", async () => {
+    const tempDir = makeTempDir();
+    const fakeOpencode = writeFakeNodeScript(
+      tempDir,
+      "fake-opencode",
+      `
+const args = process.argv.slice(2);
+if (args[0] === "--version") {
+  process.stdout.write("fake-opencode 1.0.0\\n");
+  process.exit(0);
+}
+if (args[0] === "models" && args[1] === "google") {
+  process.stderr.write("Provider not found: google\\n");
+  process.exit(1);
+}
+process.exit(0);
+`,
+    );
+
+    const result = await new Promise<ShimRunResult>((resolve, reject) => {
+      const child = spawn(
+        process.execPath,
+        [path.join(import.meta.dir, "..", "src", "index.ts"), "--self-test"],
+        {
+          env: {
+            ...process.env,
+            FIREWORKS_API_KEY: "secret-fireworks-test-key",
+            HANKWEAVE_SELF_TEST_PROVIDER_ID: "fireworks-ai",
+            OPENCODE_BIN: fakeOpencode,
+          },
+          stdio: ["ignore", "pipe", "pipe"],
+        },
+      );
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (c) => {
+        stdout += c.toString();
+      });
+      child.stderr.on("data", (c) => {
+        stderr += c.toString();
+      });
+      child.on("error", reject);
+      child.on("close", (exitCode) => resolve({ exitCode, stdout, stderr }));
+    });
+
+    expect(result.exitCode).toBe(0);
+    const report = JSON.parse(result.stdout) as {
+      checks: Array<{ name: string; passed: boolean; message: string }>;
+    };
+
+    const models = report.checks.find((c) => c.name === "models_command");
+    expect(models).toBeDefined();
+    expect(models?.passed).toBe(true);
+    expect(models?.message).toContain("Skipped built-in provider listing");
+    expect(result.stdout).not.toContain("secret-fireworks-test-key");
   });
 });

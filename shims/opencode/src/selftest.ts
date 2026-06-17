@@ -35,6 +35,8 @@ export async function runSelfTest(version: string): Promise<number> {
   const checks: SelfTestCheck[] = [];
   let binary = "";
   let opencodeVersion = "unknown";
+  const selfTestProviderId = process.env.HANKWEAVE_SELF_TEST_PROVIDER_ID?.toLowerCase();
+  const isFireworksSelfTest = selfTestProviderId === "fireworks-ai";
 
   try {
     binary = await ensureOpencodeAvailable();
@@ -60,15 +62,24 @@ export async function runSelfTest(version: string): Promise<number> {
       });
     }
 
-    const modelsResult = await runCommand(binary, ["models", "google"]);
-    checks.push({
-      name: "models_command",
-      passed: modelsResult.code === 0 && modelsResult.stdout.trim().length > 0,
-      message:
-        modelsResult.code === 0
-          ? "OpenCode model listing succeeded"
-          : modelsResult.stderr.trim() || "OpenCode model listing failed",
-    });
+    if (isFireworksSelfTest) {
+      checks.push({
+        name: "models_command",
+        passed: true,
+        message:
+          "Skipped built-in provider listing for fireworks-ai; custom provider config is injected at runtime",
+      });
+    } else {
+      const modelsResult = await runCommand(binary, ["models", "google"]);
+      checks.push({
+        name: "models_command",
+        passed: modelsResult.code === 0 && modelsResult.stdout.trim().length > 0,
+        message:
+          modelsResult.code === 0
+            ? "OpenCode model listing succeeded"
+            : modelsResult.stderr.trim() || "OpenCode model listing failed",
+      });
+    }
   } catch (error) {
     checks.push({
       name: "agent_found",
@@ -78,7 +89,10 @@ export async function runSelfTest(version: string): Promise<number> {
   }
 
   const hasEnvKey = Boolean(
-    process.env.GOOGLE_API_KEY || process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY,
+    process.env.GOOGLE_API_KEY ||
+      process.env.ANTHROPIC_API_KEY ||
+      process.env.OPENAI_API_KEY ||
+      process.env.FIREWORKS_API_KEY,
   );
   checks.push({
     name: "api_key_hint",
@@ -86,6 +100,17 @@ export async function runSelfTest(version: string): Promise<number> {
     message: hasEnvKey
       ? "Detected at least one provider API key in environment"
       : "No provider API key detected in environment; OpenCode may still rely on stored auth",
+  });
+
+  const hasFireworksKey = Boolean(process.env.FIREWORKS_API_KEY);
+  checks.push({
+    name: "fireworks_api_key",
+    passed: !isFireworksSelfTest || hasFireworksKey,
+    message: hasFireworksKey
+      ? "FIREWORKS_API_KEY is set"
+      : isFireworksSelfTest
+        ? "FIREWORKS_API_KEY is not set; required for fireworks-ai models"
+        : "FIREWORKS_API_KEY is not set; set it for fireworks-ai models",
   });
 
   const overallPassed = checks.every((check) => check.passed);

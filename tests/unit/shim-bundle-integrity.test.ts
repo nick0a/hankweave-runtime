@@ -84,6 +84,19 @@ describe("Shim Runtime Extractor — SHIM_NAMES includes new shims", () => {
     expect(content).toContain('"pi"');
     expect(content).toContain('"opencode"');
   });
+
+  test("fireworks uses opencode shim mapping and does not define a dedicated shim", () => {
+    const runnerPath = path.resolve(__dirname, "../../server/codon-runner.ts");
+    const runnerSource = fs.readFileSync(runnerPath, "utf-8");
+    expect(runnerSource).toContain('"fireworks-ai": "opencode"');
+
+    const shimDirPath = path.resolve(__dirname, "../../shims");
+    const shimDirs = fs.readdirSync(shimDirPath).filter((entry) => {
+      const fullPath = path.join(shimDirPath, entry);
+      return fs.statSync(fullPath).isDirectory();
+    });
+    expect(shimDirs).not.toContain("fireworks-ai");
+  });
 });
 
 describe("Shim Package Integrity", () => {

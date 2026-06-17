@@ -455,6 +455,9 @@ export class ShimProcessManager extends BaseProcessManager {
 
     // Set up environment variables
     const env = { ...process.env };
+    if (providerId) {
+      env.HANKWEAVE_SELF_TEST_PROVIDER_ID = providerId;
+    }
 
     // For OpenAI models, ensure codex binary is available
     if (providerId?.toLowerCase() === "openai") {

@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "lastUpdated": "2026-06-16T00:00:00.000Z",
+  "lastUpdated": "2026-06-17T00:00:00.000Z",
   "providers": [
     {
       "id": "anthropic",
@@ -74,6 +74,40 @@
           "knowledge": "2025-08-31",
           "release_date": "2026-04-23",
           "last_updated": "2026-04-23"
+        }
+      ]
+    },
+    {
+      "id": "fireworks-ai",
+      "name": "Fireworks AI",
+      "models": [
+        {
+          "providerId": "fireworks-ai",
+          "modelId": "accounts/fireworks/models/glm-5p2",
+          "name": "GLM-5.2",
+          "attachment": false,
+          "reasoning": true,
+          "tool_call": true,
+          "temperature": true,
+          "cost": {
+            "input": 1.4,
+            "output": 4.4,
+            "cache_read": 0.26
+          },
+          "limit": {
+            "context": 1048576,
+            "output": 131072
+          },
+          "modalities": {
+            "input": [
+              "text"
+            ],
+            "output": [
+              "text"
+            ]
+          },
+          "release_date": "2026-06-17",
+          "last_updated": "2026-06-17"
         }
       ]
     }

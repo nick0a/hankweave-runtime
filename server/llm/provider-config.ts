@@ -1,6 +1,7 @@
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createGroq } from "@ai-sdk/groq";
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { createOpenAI } from "@ai-sdk/openai";
 import type { Provider } from "ai";
 
@@ -45,6 +46,17 @@ export const PROVIDER_DEFINITIONS: ProviderDefinition[] = [
         // Default OpenAI provider configuration - no additional options needed
       }),
     healthCheckModels: ["gpt-5.4-mini"],
+  },
+  {
+    id: "fireworks-ai",
+    apiKeyEnvVar: "FIREWORKS_API_KEY",
+    createProvider: (apiKey) =>
+      createOpenAICompatible({
+        name: "fireworks-ai",
+        apiKey,
+        baseURL: "https://api.fireworks.ai/inference/v1",
+      }),
+    healthCheckModels: ["accounts/fireworks/models/glm-5p2"],
   },
   {
     id: "groq",

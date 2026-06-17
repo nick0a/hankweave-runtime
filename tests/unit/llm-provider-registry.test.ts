@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { LlmProviderRegistry } from "../../server/llm/llm-provider-registry.js";
+import { PROVIDER_DEFINITIONS } from "../../server/llm/provider-config.js";
 import { Logger } from "../../server/utils.js";
 import { captureEnv, restoreEnv } from "../utils/env-test-helpers.js";
 import { createMockLlmProviderRegistry } from "../utils/mock-llm-provider-registry.js";
@@ -31,6 +32,16 @@ describe("LlmProviderRegistry", () => {
   });
 
   describe("initialization", () => {
+    it("should include fireworks-ai provider definition with required config", () => {
+      const provider = PROVIDER_DEFINITIONS.find((item) => item.id === "fireworks-ai");
+
+      expect(provider).toBeDefined();
+      if (provider) {
+        expect(provider.apiKeyEnvVar).toBe("FIREWORKS_API_KEY");
+        expect(provider.healthCheckModels).toContain("accounts/fireworks/models/glm-5p2");
+      }
+    });
+
     it("should load models from static data", () => {
       registry = new LlmProviderRegistry({ logger: mockLogger });
 
@@ -391,7 +402,15 @@ describe("LlmProviderRegistry", () => {
 
       expect(typeof stats.totalModels).toBe("number");
       expect(stats.totalModels).toBeGreaterThan(0);
-      expect(stats.totalProviders).toBe(4); // anthropic, openai, google, groq
+      expect(stats.totalProviders).toBe(PROVIDER_DEFINITIONS.length);
+    });
+
+    it("should resolve fireworks health-check model with slash-containing id", () => {
+      registry = new LlmProviderRegistry({ logger: mockLogger });
+
+      const healthCheckModel = registry.getHealthCheckModel("fireworks-ai");
+
+      expect(healthCheckModel).toBe("accounts/fireworks/models/glm-5p2");
     });
   });
 
@@ -693,6 +712,46 @@ describe("LlmProviderRegistry", () => {
         expect(result.success).toBe(false);
         if (result.success === false) {
           expect(result.reason).toBe("model-not-found");
+        }
+      });
+    });
+
+    describe("Fireworks alias resolution", () => {
+      beforeEach(() => {
+        registry = LlmProviderRegistry.getInstance({ logger: mockLogger });
+      });
+
+      const aliases = [
+        "fireworks/glm-5p2",
+        "accounts/fireworks/models/glm-5p2",
+        "fireworks-ai/glm-5p2",
+        "fireworks-ai/accounts/fireworks/models/glm-5p2",
+      ];
+
+      it.each(aliases)("should normalize alias %s", (alias) => {
+        const result = registry.resolveModel({
+          model: alias,
+        });
+
+        expect(result.success).toBe(true);
+        if (result.success) {
+          expect(result.modelInfo.providerId).toBe("fireworks-ai");
+          expect(result.modelInfo.modelId).toBe("accounts/fireworks/models/glm-5p2");
+          expect(result.matchType).toBe("exact");
+        }
+      });
+
+      it("should resolve aliases with explicit provider", () => {
+        const result = registry.resolveModel({
+          providerId: "fireworks-ai",
+          model: "fireworks/glm-5p2",
+        });
+
+        expect(result.success).toBe(true);
+        if (result.success) {
+          expect(result.modelInfo.providerId).toBe("fireworks-ai");
+          expect(result.modelInfo.modelId).toBe("accounts/fireworks/models/glm-5p2");
+          expect(result.matchType).toBe("exact");
         }
       });
     });

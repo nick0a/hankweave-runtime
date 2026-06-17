@@ -45,6 +45,7 @@ The shim package includes local regression coverage for several OpenCode-specifi
 - process exit without terminal `reason: "stop"` is treated as an error
 - resume without `--debug-dir` uses native OpenCode session lookup and does not create `~/.shim`
 - tool normalization and empty bash output handling
+- Fireworks model runs inject a scoped `OPENCODE_CONFIG_CONTENT` block and keep secrets hidden
 
 ## Packaging verification
 

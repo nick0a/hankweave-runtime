@@ -273,6 +273,64 @@ function buildInstructionFileContents(params) {
 `);
 }
 
+// src/utils/models.ts
+var SHORTNAME_MAP = {
+  sonnet: "anthropic/claude-sonnet-4-20250514",
+  haiku: "anthropic/claude-3-haiku-20240307",
+  opus: "anthropic/claude-opus-4-20250514",
+  flash: "google/gemini-2.5-flash",
+  pro: "google/gemini-2.5-pro",
+  gpt5: "openai/gpt-5"
+};
+function resolveModel(input) {
+  const raw = input.trim();
+  if (!raw) {
+    return process.env.MODEL?.trim() || "anthropic/claude-sonnet-4-20250514";
+  }
+  const lowered = raw.toLowerCase();
+  if (SHORTNAME_MAP[lowered]) {
+    return SHORTNAME_MAP[lowered];
+  }
+  if (raw.includes("/")) {
+    return raw;
+  }
+  if (lowered.startsWith("claude") || lowered.includes("sonnet") || lowered.includes("haiku") || lowered.includes("opus")) {
+    return `anthropic/${raw}`;
+  }
+  if (lowered.startsWith("gemini") || lowered.includes("flash") || lowered.includes("gemini-")) {
+    return `google/${raw}`;
+  }
+  if (lowered.startsWith("gpt") || lowered.startsWith("o1") || lowered.startsWith("o3") || lowered.startsWith("o4")) {
+    return `openai/${raw}`;
+  }
+  return raw;
+}
+function providerFromModel(model) {
+  const [provider] = model.split("/", 1);
+  return provider && model.includes("/") ? provider : undefined;
+}
+function detectApiKeySource(model) {
+  const provider = providerFromModel(model);
+  const providerEnv = provider === "anthropic" ? "ANTHROPIC_API_KEY" : provider === "google" ? "GOOGLE_API_KEY" : provider === "openai" ? "OPENAI_API_KEY" : provider === "groq" ? "GROQ_API_KEY" : provider === "cerebras" ? "CEREBRAS_API_KEY" : provider === "fireworks-ai" ? "FIREWORKS_API_KEY" : undefined;
+  if (providerEnv && process.env[providerEnv]) {
+    return providerEnv;
+  }
+  if (process.env.ANTHROPIC_API_KEY || process.env.GOOGLE_API_KEY || process.env.OPENAI_API_KEY || process.env.GROQ_API_KEY || process.env.CEREBRAS_API_KEY || process.env.FIREWORKS_API_KEY) {
+    return "env";
+  }
+  return "none";
+}
+var FIREWORKS_PROVIDER = "fireworks-ai";
+function isFireworksModel(model) {
+  return model.startsWith(`${FIREWORKS_PROVIDER}/`);
+}
+function fireworksModelName(model) {
+  return model.slice(`${FIREWORKS_PROVIDER}/`.length);
+}
+function supportsGeminiEmptyRetry(model) {
+  return model.startsWith("google/gemini");
+}
+
 // src/utils/output.ts
 function emit(message) {
   process.stdout.write(`${JSON.stringify(message)}
@@ -300,6 +358,8 @@ function errorMessage(error) {
 }
 
 // src/agent/opencode.ts
+var FIREWORKS_BASE_URL = "https://api.fireworks.ai/inference/v1";
+var FIREWORKS_API_KEY_PLACEHOLDER = "{env:FIREWORKS_API_KEY}";
 async function ensureOpencodeAvailable() {
   const envPath = process.env.OPENCODE_BIN?.trim();
   const candidates = [
@@ -402,6 +462,23 @@ function createTemporaryInstructionContext(options) {
   const config = {
     permission: "allow"
   };
+  if (isFireworksModel(options.model)) {
+    const model = fireworksModelName(options.model);
+    config.provider = {
+      [FIREWORKS_PROVIDER]: {
+        npm: "@ai-sdk/openai-compatible",
+        options: {
+          baseURL: FIREWORKS_BASE_URL,
+          apiKey: FIREWORKS_API_KEY_PLACEHOLDER
+        },
+        models: {
+          [model]: {
+            name: options.model
+          }
+        }
+      }
+    };
+  }
   const baseDir = options.debugDir ?? fs2.mkdtempSync(path2.join(os.tmpdir(), "opencode-shim-"));
   fs2.mkdirSync(baseDir, { recursive: true });
   const instructionPath = path2.join(baseDir, `system-prompt-${options.shimSessionId}.md`);
@@ -577,6 +654,8 @@ async function runSelfTest(version) {
   const checks = [];
   let binary = "";
   let opencodeVersion = "unknown";
+  const selfTestProviderId = process.env.HANKWEAVE_SELF_TEST_PROVIDER_ID?.toLowerCase();
+  const isFireworksSelfTest = selfTestProviderId === "fireworks-ai";
   try {
     binary = await ensureOpencodeAvailable();
     checks.push({
@@ -599,12 +678,20 @@ async function runSelfTest(version) {
         message: versionResult.stderr.trim() || "Unable to read OpenCode version"
       });
     }
-    const modelsResult = await runCommand(binary, ["models", "google"]);
-    checks.push({
-      name: "models_command",
-      passed: modelsResult.code === 0 && modelsResult.stdout.trim().length > 0,
-      message: modelsResult.code === 0 ? "OpenCode model listing succeeded" : modelsResult.stderr.trim() || "OpenCode model listing failed"
-    });
+    if (isFireworksSelfTest) {
+      checks.push({
+        name: "models_command",
+        passed: true,
+        message: "Skipped built-in provider listing for fireworks-ai; custom provider config is injected at runtime"
+      });
+    } else {
+      const modelsResult = await runCommand(binary, ["models", "google"]);
+      checks.push({
+        name: "models_command",
+        passed: modelsResult.code === 0 && modelsResult.stdout.trim().length > 0,
+        message: modelsResult.code === 0 ? "OpenCode model listing succeeded" : modelsResult.stderr.trim() || "OpenCode model listing failed"
+      });
+    }
   } catch (error) {
     checks.push({
       name: "agent_found",
@@ -612,11 +699,17 @@ async function runSelfTest(version) {
       message: errorMessage(error)
     });
   }
-  const hasEnvKey = Boolean(process.env.GOOGLE_API_KEY || process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY);
+  const hasEnvKey = Boolean(process.env.GOOGLE_API_KEY || process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY || process.env.FIREWORKS_API_KEY);
   checks.push({
     name: "api_key_hint",
     passed: true,
     message: hasEnvKey ? "Detected at least one provider API key in environment" : "No provider API key detected in environment; OpenCode may still rely on stored auth"
+  });
+  const hasFireworksKey = Boolean(process.env.FIREWORKS_API_KEY);
+  checks.push({
+    name: "fireworks_api_key",
+    passed: !isFireworksSelfTest || hasFireworksKey,
+    message: hasFireworksKey ? "FIREWORKS_API_KEY is set" : isFireworksSelfTest ? "FIREWORKS_API_KEY is not set; required for fireworks-ai models" : "FIREWORKS_API_KEY is not set; set it for fireworks-ai models"
   });
   const overallPassed = checks.every((check) => check.passed);
   process.stdout.write(`${JSON.stringify({
@@ -656,57 +749,6 @@ function normalizeMessageId(value) {
     return value;
   }
   return generateMessageId();
-}
-
-// src/utils/models.ts
-var SHORTNAME_MAP = {
-  sonnet: "anthropic/claude-sonnet-4-20250514",
-  haiku: "anthropic/claude-3-haiku-20240307",
-  opus: "anthropic/claude-opus-4-20250514",
-  flash: "google/gemini-2.5-flash",
-  pro: "google/gemini-2.5-pro",
-  gpt5: "openai/gpt-5"
-};
-function resolveModel(input) {
-  const raw = input.trim();
-  if (!raw) {
-    return process.env.MODEL?.trim() || "anthropic/claude-sonnet-4-20250514";
-  }
-  const lowered = raw.toLowerCase();
-  if (SHORTNAME_MAP[lowered]) {
-    return SHORTNAME_MAP[lowered];
-  }
-  if (raw.includes("/")) {
-    return raw;
-  }
-  if (lowered.startsWith("claude") || lowered.includes("sonnet") || lowered.includes("haiku") || lowered.includes("opus")) {
-    return `anthropic/${raw}`;
-  }
-  if (lowered.startsWith("gemini") || lowered.includes("flash") || lowered.includes("gemini-")) {
-    return `google/${raw}`;
-  }
-  if (lowered.startsWith("gpt") || lowered.startsWith("o1") || lowered.startsWith("o3") || lowered.startsWith("o4")) {
-    return `openai/${raw}`;
-  }
-  return raw;
-}
-function providerFromModel(model) {
-  const [provider] = model.split("/", 1);
-  return provider && model.includes("/") ? provider : undefined;
-}
-function detectApiKeySource(model) {
-  const provider = providerFromModel(model);
-  const providerEnv = provider === "anthropic" ? "ANTHROPIC_API_KEY" : provider === "google" ? "GOOGLE_API_KEY" : provider === "openai" ? "OPENAI_API_KEY" : provider === "groq" ? "GROQ_API_KEY" : provider === "cerebras" ? "CEREBRAS_API_KEY" : undefined;
-  if (providerEnv && process.env[providerEnv]) {
-    return providerEnv;
-  }
-  if (process.env.ANTHROPIC_API_KEY || process.env.GOOGLE_API_KEY || process.env.OPENAI_API_KEY || process.env.GROQ_API_KEY || process.env.CEREBRAS_API_KEY) {
-    return "env";
-  }
-  return "none";
-}
-function supportsGeminiEmptyRetry(model) {
-  return model.startsWith("google/gemini");
 }
 
 // src/utils/tools.ts
